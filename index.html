@@ -112,7 +112,14 @@
     </div>
 
     <!-- Üst Buton Grubu -->
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
+      <button type="button" onclick="exportBackupJson()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold flex items-center gap-2 transition cursor-pointer" title="Tüm öğrenci ve soruları JSON dosyası olarak indir">
+        <i class="fa-solid fa-download text-amber-400"></i> <span>Yedek İndir</span>
+      </button>
+      <button type="button" onclick="triggerImportBackup()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold flex items-center gap-2 transition cursor-pointer" title="Daha önce indirilen JSON yedeğini yükle">
+        <i class="fa-solid fa-upload text-cyan-400"></i> <span>Yedek Yükle</span>
+      </button>
+      <input type="file" id="backup-file-input" accept="application/json,.json" class="hidden" onchange="importBackupJson(this.files); this.value='';">
       <button type="button" onclick="openModal('students-modal')" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold flex items-center gap-2 transition cursor-pointer">
         <i class="fa-solid fa-user-gear text-blue-400"></i> <span>Öğrenciler</span>
       </button>
@@ -1132,6 +1139,100 @@
       return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
         (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
       );
+    }
+
+    // Tek Tıkla JSON Yedek İndirme
+    function exportBackupJson() {
+      try {
+        const backupPayload = {
+          app: 'Matematik Sozlu',
+          version: 1,
+          exported_at: new Date().toISOString(),
+          round: state.round || 1,
+          students: state.students || [],
+          questions: state.questions || []
+        };
+
+        const jsonStr = JSON.stringify(backupPayload, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        link.href = url;
+        link.download = `matematik-sozlu-yedek-${dateStamp}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('Yedek dosyası indirildi!');
+      } catch (err) {
+        console.error('Yedek indirme hatası:', err);
+        showToast('Yedek dosyası oluşturulamadı.');
+      }
+    }
+
+    // Yedek Dosyası Seçme Penceresini Aç
+    function triggerImportBackup() {
+      const input = document.getElementById('backup-file-input');
+      if (input) input.click();
+    }
+
+    // Seçilen JSON Yedeğini Uygulamaya Yükleme ve Buluta Eşitleme
+    async function importBackupJson(files) {
+      if (!files || files.length === 0) return;
+
+      const file = files[0];
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+
+        if (!parsed || !Array.isArray(parsed.students) || !Array.isArray(parsed.questions)) {
+          showToast('Geçersiz yedek dosyası formatı.');
+          return;
+        }
+
+        state.students = parsed.students.map(s => ({
+          id: s.id || generateUUID(),
+          name: String(s.name || '').trim(),
+          selection_count: Number(s.selection_count) || 0,
+          selected_in_round: Boolean(s.selected_in_round)
+        })).filter(s => s.name.length > 0);
+
+        state.questions = parsed.questions.map(q => ({
+          id: q.id || generateUUID(),
+          content_type: q.content_type === 'image' ? 'image' : 'text',
+          content_data: String(q.content_data || ''),
+          is_used: Boolean(q.is_used)
+        })).filter(q => q.content_data.length > 0);
+
+        state.round = parseInt(parsed.round, 10) || 1;
+        state.history = [];
+
+        document.getElementById('selected-student-display').innerText = '---';
+        document.getElementById('question-empty-state').classList.remove('hidden');
+        document.getElementById('question-text-display').classList.add('hidden');
+        document.getElementById('question-image-wrapper').classList.add('hidden');
+
+        saveLocalData();
+        renderUI();
+
+        // Eğer bulut oturumu açıksa yüklenen yedeği buluta da eşitle
+        if (sbClient) {
+          for (const student of state.students) {
+            await syncStudentToCloud(student);
+          }
+          for (const question of state.questions) {
+            await syncQuestionToCloud(question);
+          }
+        }
+
+        showToast(`Yedek yüklendi: ${state.students.length} öğrenci, ${state.questions.length} soru.`);
+      } catch (err) {
+        console.error('Yedek yükleme hatası:', err);
+        showToast('Yedek dosyası okunamadı. Lütfen geçerli bir .json dosyası seçin.');
+      }
     }
   </script>
 </body>
