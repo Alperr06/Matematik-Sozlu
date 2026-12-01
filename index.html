@@ -334,12 +334,15 @@
 
     // Başlatma
     window.addEventListener('DOMContentLoaded', () => {
-      initSupabase();
       loadLocalData();
       renderUI();
+      initSupabase();
       setupPasteListener();
 
-      window.addEventListener('online', () => toggleNetworkWarning(false));
+      window.addEventListener('online', () => {
+        toggleNetworkWarning(false);
+        if (sbClient) checkAuthStatus();
+      });
       window.addEventListener('offline', () => toggleNetworkWarning(true));
     });
 
@@ -353,6 +356,9 @@
         document.getElementById('student-list-input').value = state.students.map(s => s.name).join('\n');
       } else if (id === 'questions-modal') {
         renderQuestionPoolList();
+      } else if (id === 'settings-modal') {
+        document.getElementById('cfg-url').value = state.supabaseUrl || '';
+        document.getElementById('cfg-key').value = state.supabaseKey || '';
       }
     }
 
@@ -362,19 +368,41 @@
       modal.style.display = 'none';
     }
 
-    // Supabase Bağlantısı
+    // Supabase Bağlantısı ve Oturum Dinleyicisi
     function initSupabase() {
-      if (state.supabaseUrl && state.supabaseKey) {
-        try {
-          sbClient = window.supabase.createClient(state.supabaseUrl, state.supabaseKey);
-          document.getElementById('cfg-url').value = state.supabaseUrl;
-          document.getElementById('cfg-key').value = state.supabaseKey;
-          checkAuthStatus();
-          setupRealtimeSubscriptions();
-        } catch (e) {
-          console.error("Supabase başlatma hatası:", e);
-        }
+      if (!state.supabaseUrl || !state.supabaseKey) {
+        updateAuthStatus('Oturum Açılmadı (Yerel Mod)', false);
+        return;
       }
+
+      try {
+        sbClient = window.supabase.createClient(state.supabaseUrl, state.supabaseKey);
+        document.getElementById('cfg-url').value = state.supabaseUrl;
+        document.getElementById('cfg-key').value = state.supabaseKey;
+
+        sbClient.auth.onAuthStateChange(async (_event, session) => {
+          if (session && session.user) {
+            updateAuthStatus(`Bulut Aktif: ${session.user.email}`, true);
+            await pullAllFromCloud(session.user.id);
+          } else {
+            updateAuthStatus('Oturum Açılmadı (Yerel Mod)', false);
+          }
+        });
+
+        checkAuthStatus();
+        setupRealtimeSubscriptions();
+      } catch (e) {
+        console.error('Supabase başlatma hatası:', e);
+        showToast('Supabase bağlantısı kurulamadı. URL ve Key bilgilerini kontrol edin.');
+      }
+    }
+
+    function updateAuthStatus(text, isConnected) {
+      const statusText = document.getElementById('auth-status-text');
+      if (!statusText) return;
+      statusText.innerText = text;
+      statusText.classList.remove('text-slate-400', 'text-emerald-400');
+      statusText.classList.add(isConnected ? 'text-emerald-400' : 'text-slate-400');
     }
 
     // Pano Yapıştırma (Ctrl + V) Dinleyicisi
@@ -398,24 +426,18 @@
       });
     }
 
-    // Yerel Veri Yükleme
+    // Yerel Veri Yükleme ve Kaydetme
     function loadLocalData() {
       try {
         const localS = localStorage.getItem('ms_students');
         const localQ = localStorage.getItem('ms_questions');
         const localR = localStorage.getItem('ms_round');
 
-        if (localS) {
-          const parsedS = JSON.parse(localS);
-          if (Array.isArray(parsedS)) state.students = parsedS;
-        }
-        if (localQ) {
-          const parsedQ = JSON.parse(localQ);
-          if (Array.isArray(parsedQ)) state.questions = parsedQ;
-        }
+        if (localS) state.students = JSON.parse(localS);
+        if (localQ) state.questions = JSON.parse(localQ);
         if (localR) state.round = parseInt(localR, 10) || 1;
       } catch (err) {
-        console.error('Yerel veriler okunurken hata oluştu:', err);
+        console.error('Yerel veriler okunamadı:', err);
       }
     }
 
@@ -423,37 +445,26 @@
       try {
         localStorage.setItem('ms_students', JSON.stringify(state.students));
         localStorage.setItem('ms_questions', JSON.stringify(state.questions));
-        localStorage.setItem('ms_round', String(state.round));
+        localStorage.setItem('ms_round', state.round.toString());
       } catch (err) {
-        console.error('Yerel veriler kaydedilirken hata oluştu (kota dolmuş olabilir):', err);
-        showToast('Uyarı: Tarayıcı depolama alanı doldu, bulut bağlantısını kontrol edin.');
+        console.error('Yerel veriler kaydedilemedi:', err);
       }
     }
 
-    // Üst bar istatistiklerini ve soru listesini güncelleyen ana arayüz fonksiyonu
+    // UI Güncelleme
     function renderUI() {
-      try {
-        const usedQ = state.questions.filter(q => q.is_used).length;
-        const totalQ = state.questions.length;
-        const remainingQ = Math.max(0, totalQ - usedQ);
+      const usedQ = state.questions.filter(q => q.is_used).length;
+      const totalQ = state.questions.length;
 
-        const studentsEl = document.getElementById('stat-students');
-        const roundsEl = document.getElementById('stat-rounds');
-        const usedQEl = document.getElementById('stat-used-q');
-        const remainingQEl = document.getElementById('stat-remaining-q');
+      document.getElementById('stat-students').innerText = state.students.length;
+      document.getElementById('stat-rounds').innerText = state.round;
+      document.getElementById('stat-used-q').innerText = usedQ;
+      document.getElementById('stat-remaining-q').innerText = totalQ - usedQ;
 
-        if (studentsEl) studentsEl.innerText = state.students.length;
-        if (roundsEl) roundsEl.innerText = state.round;
-        if (usedQEl) usedQEl.innerText = usedQ;
-        if (remainingQEl) remainingQEl.innerText = remainingQ;
-
-        renderQuestionPoolList();
-      } catch (err) {
-        console.error('Arayüz güncellenirken hata oluştu:', err);
-      }
+      renderQuestionPoolList();
     }
 
-    // Tur mantığına göre rastgele öğrenci seçer
+    // Rastgele Öğrenci Seçimi
     function selectRandomStudent() {
       if (state.students.length === 0) {
         showToast('Lütfen önce öğrenci listesi ekleyin!');
@@ -464,12 +475,11 @@
       let availableStudents = state.students.filter(s => !s.selected_in_round);
 
       if (availableStudents.length === 0) {
-        state.round += 1;
+        state.round++;
         state.students.forEach(s => {
           s.selected_in_round = false;
         });
         availableStudents = [...state.students];
-        showToast(`Yeni tura geçildi! Tur: ${state.round}`);
       }
 
       const randomIndex = Math.floor(Math.random() * availableStudents.length);
@@ -480,18 +490,17 @@
 
       state.history.push({ type: 'student', studentId: chosenStudent.id });
 
-      const displayEl = document.getElementById('selected-student-display');
-      if (displayEl) displayEl.innerText = chosenStudent.name;
+      document.getElementById('selected-student-display').innerText = chosenStudent.name;
 
       saveLocalData();
       syncStudentToCloud(chosenStudent);
       renderUI();
     }
 
-    // Kullanılmamış sorulardan rastgele soru seçer; biterse havuzu sıfırlayıp yeniden başlatır
+    // Rastgele Soru Seçimi
     function drawRandomQuestion() {
       if (state.questions.length === 0) {
-        showToast('Soru havuzunda hiç soru yok. Önce soru yükleyin.');
+        showToast('Lütfen önce soru ekleyin!');
         openModal('questions-modal');
         return;
       }
@@ -501,6 +510,7 @@
       if (unusedQuestions.length === 0) {
         state.questions.forEach(q => {
           q.is_used = false;
+          syncQuestionToCloud(q);
         });
         unusedQuestions = [...state.questions];
         showToast('Soru havuzu tamamlandı! Havuz sıfırlandı ve yeni tur başladı.');
@@ -520,32 +530,29 @@
       renderUI();
     }
 
-    // Seçilen metin veya görsel soruyu ana ekranda gösterir
     function displayQuestion(q) {
       const emptyState = document.getElementById('question-empty-state');
       const textDisplay = document.getElementById('question-text-display');
       const imgWrapper = document.getElementById('question-image-wrapper');
       const imgDisplay = document.getElementById('question-image-display');
 
-      if (emptyState) emptyState.classList.add('hidden');
+      emptyState.classList.add('hidden');
 
       if (q.content_type === 'text') {
-        if (imgWrapper) imgWrapper.classList.add('hidden');
-        if (textDisplay) {
-          textDisplay.classList.remove('hidden');
-          textDisplay.innerText = q.content_data;
-        }
+        imgWrapper.classList.add('hidden');
+        textDisplay.classList.remove('hidden');
+        textDisplay.innerText = q.content_data;
       } else {
-        if (textDisplay) textDisplay.classList.add('hidden');
-        if (imgWrapper) imgWrapper.classList.remove('hidden');
-        if (imgDisplay) imgDisplay.src = q.content_data;
+        textDisplay.classList.add('hidden');
+        imgWrapper.classList.remove('hidden');
+        imgDisplay.src = q.content_data;
       }
     }
 
     // Undo (Son İşlemi Geri Al)
     function undoLastAction() {
       if (state.history.length === 0) {
-        alert('Geri alınacak son işlem bulunamadı.');
+        showToast('Geri alınacak son işlem bulunamadı.');
         return;
       }
 
@@ -575,28 +582,29 @@
     }
 
     // Görsel Soru Yükleme
-    function handleImageUpload(files) {
+    async function handleImageUpload(files) {
       if (!files || files.length === 0) return;
 
-      Array.from(files).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const base64Data = e.target.result;
-          const newQ = {
-            id: generateUUID(),
-            content_type: 'image',
-            content_data: base64Data,
-            is_used: false
-          };
+      for (const file of Array.from(files)) {
+        await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = async (e) => {
+            const newQ = {
+              id: generateUUID(),
+              content_type: 'image',
+              content_data: e.target.result,
+              is_used: false
+            };
 
-          state.questions.push(newQ);
-          saveLocalData();
-          renderUI();
-          await syncQuestionToCloud(newQ);
-          showToast('Görsel soru kaydedildi.');
-        };
-        reader.readAsDataURL(file);
-      });
+            state.questions.push(newQ);
+            saveLocalData();
+            renderUI();
+            await syncQuestionToCloud(newQ);
+            resolve();
+          };
+          reader.readAsDataURL(file);
+        });
+      }
     }
 
     // Metin Soru Yükleme
@@ -608,34 +616,35 @@
         return;
       }
 
-      const lines = input.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-      const newQuestions = lines.map(line => ({
+      const lines = input.split('\n').filter(l => l.trim().length > 0);
+      const addedQuestions = lines.map(line => ({
         id: generateUUID(),
         content_type: 'text',
-        content_data: line,
+        content_data: line.trim(),
         is_used: false
       }));
 
-      state.questions.push(...newQuestions);
+      state.questions.push(...addedQuestions);
       inputEl.value = '';
       saveLocalData();
       renderUI();
 
-      for (const q of newQuestions) {
+      for (const q of addedQuestions) {
         await syncQuestionToCloud(q);
       }
 
-      showToast(`${newQuestions.length} adet metin sorusu kaydedildi.`);
+      showToast(`${lines.length} adet metin sorusu eklendi.`);
     }
 
     // Öğrenci Listesi Kaydetme
     async function saveStudentList() {
       const input = document.getElementById('student-list-input').value.trim();
-      const lines = input.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const lines = input.split('\n').filter(l => l.trim().length > 0);
 
       const previousStudents = [...state.students];
-      const updatedStudents = lines.map(cleanName => {
-        const existing = previousStudents.find(s => s.name === cleanName);
+      const updatedStudents = lines.map(name => {
+        const cleanName = name.trim();
+        const existing = state.students.find(s => s.name === cleanName);
         return existing || {
           id: generateUUID(),
           name: cleanName,
@@ -644,7 +653,6 @@
         };
       });
 
-      // Listeden çıkarılan öğrencileri bulutta da sil
       const removedStudents = previousStudents.filter(
         prev => !updatedStudents.some(curr => curr.id === prev.id)
       );
@@ -654,11 +662,11 @@
       renderUI();
       closeModal('students-modal');
 
-      for (const s of updatedStudents) {
-        await syncStudentToCloud(s);
+      for (const removed of removedStudents) {
+        await deleteStudentFromCloud(removed.id);
       }
-      for (const rem of removedStudents) {
-        await deleteStudentFromCloud(rem.id);
+      for (const student of state.students) {
+        await syncStudentToCloud(student);
       }
 
       showToast(`${state.students.length} öğrenci kaydedildi.`);
@@ -674,119 +682,23 @@
       saveLocalData();
       renderUI();
 
-      for (const s of state.students) {
-        await syncStudentToCloud(s);
+      for (const student of state.students) {
+        await syncStudentToCloud(student);
       }
-      showToast('Tur seçimleri ve öğrenci sayaçları sıfırlandı.');
+
+      showToast('Tur seçimleri sıfırlandı.');
     }
 
     async function clearAllQuestions() {
-      const idsToDelete = state.questions.map(q => q.id);
       state.questions = [];
+      state.history = state.history.filter(item => item.type !== 'question');
       document.getElementById('question-empty-state').classList.remove('hidden');
       document.getElementById('question-text-display').classList.add('hidden');
       document.getElementById('question-image-wrapper').classList.add('hidden');
       saveLocalData();
       renderUI();
-
-      for (const id of idsToDelete) {
-        await deleteQuestionFromCloud(id);
-      }
+      await clearQuestionsFromCloud();
       showToast('Tüm soru havuzu temizlendi.');
-    }
-    async function deleteQuestion(id) {
-      state.questions = state.questions.filter(q => q.id !== id);
-      saveLocalData();
-      renderUI();
-      await deleteQuestionFromCloud(id);
-      showToast('Soru silindi.');
-    }
-
-    // Bulut Eşitleme ve Auth Fonksiyonları
-    async function syncStudentToCloud(student) {
-      if (!sbClient) return;
-      try {
-        const { data: { user } } = await sbClient.auth.getUser();
-        if (!user) return;
-
-        const { error } = await sbClient.from('students').upsert({
-          id: student.id,
-          user_id: user.id,
-          name: student.name,
-          selection_count: student.selection_count || 0
-        }, { onConflict: 'id' });
-
-        if (error) console.error('Öğrenci buluta kaydedilemedi:', error.message);
-      } catch (err) {
-        console.error('Öğrenci bulut senkronizasyon hatası:', err);
-      }
-    }
-
-    async function deleteStudentFromCloud(studentId) {
-      if (!sbClient) return;
-      try {
-        const { data: { user } } = await sbClient.auth.getUser();
-        if (!user) return;
-
-        const { error } = await sbClient
-          .from('students')
-          .delete()
-          .eq('id', studentId)
-          .eq('user_id', user.id);
-
-        if (error) console.error('Öğrenci buluttan silinemedi:', error.message);
-      } catch (err) {
-        console.error('Öğrenci bulut silme hatası:', err);
-      }
-    }
-
-    async function syncQuestionToCloud(question) {
-      if (!sbClient) return;
-      try {
-        const { data: { user } } = await sbClient.auth.getUser();
-        if (!user) return;
-
-        const { error } = await sbClient.from('questions').upsert({
-          id: question.id,
-          user_id: user.id,
-          content_type: question.content_type,
-          content_data: question.content_data,
-          is_used: Boolean(question.is_used)
-        }, { onConflict: 'id' });
-
-        if (error) console.error('Soru buluta kaydedilemedi:', error.message);
-      } catch (err) {
-        console.error('Soru bulut senkronizasyon hatası:', err);
-      }
-    }
-
-    async function deleteQuestionFromCloud(questionId) {
-      if (!sbClient) return;
-      try {
-        const { data: { user } } = await sbClient.auth.getUser();
-        if (!user) return;
-
-        const { error } = await sbClient
-          .from('questions')
-          .delete()
-          .eq('id', questionId)
-          .eq('user_id', user.id);
-
-        if (error) console.error('Soru buluttan silinemedi:', error.message);
-      } catch (err) {
-        console.error('Soru bulut silme hatası:', err);
-      }
-    }
-
-    function clearAllQuestions() {
-      if (confirm('TÜM soru havuzu silinecektir! Emin misiniz?')) {
-        state.questions = [];
-        document.getElementById('question-empty-state').classList.remove('hidden');
-        document.getElementById('question-text-display').classList.add('hidden');
-        document.getElementById('question-image-wrapper').classList.add('hidden');
-        saveLocalData();
-        renderUI();
-      }
     }
 
     function renderQuestionPoolList() {
@@ -805,7 +717,7 @@
             <span class="px-2 py-0.5 rounded text-[10px] font-bold ${q.content_type === 'image' ? 'bg-purple-900/60 text-purple-300' : 'bg-blue-900/60 text-blue-300'}">
               ${q.content_type === 'image' ? 'Görsel' : 'Metin'}
             </span>
-            <span class="truncate text-slate-300">${q.content_type === 'text' ? q.content_data : 'Soru Görseli'}</span>
+            <span class="truncate text-slate-300">${q.content_type === 'text' ? escapeHtml(q.content_data) : 'Soru Görseli'}</span>
           </div>
           <div class="flex items-center gap-2">
             <span class="px-2 py-0.5 rounded text-[10px] ${q.is_used ? 'bg-rose-900/50 text-rose-300' : 'bg-emerald-900/50 text-emerald-300'}">
@@ -817,132 +729,271 @@
       `).join('');
     }
 
-    function deleteQuestion(id) {
+    async function deleteQuestion(id) {
       state.questions = state.questions.filter(q => q.id !== id);
+      state.history = state.history.filter(item => !(item.type === 'question' && item.questionId === id));
       saveLocalData();
       renderUI();
+      await deleteQuestionFromCloud(id);
+      showToast('Soru silindi.');
     }
 
-    // Bulut Eşitleme ve Auth Fonksiyonları
-    async function syncStudentToCloud(student) {
-      if (!sbClient) return;
-      const user = (await sbClient.auth.getUser()).data.user;
-      if (!user) return;
+    // Buluttan Tüm Verileri Çekme ve Birleştirme
+    async function pullAllFromCloud(userId) {
+      if (!sbClient || !userId) return;
 
-      await sbClient.from('students').upsert({
-        id: student.id,
-        user_id: user.id,
-        name: student.name,
-        selection_count: student.selection_count
-      });
-    }
-
-    async function syncQuestionToCloud(question) {
-      if (!sbClient) return;
-      const user = (await sbClient.auth.getUser()).data.user;
-      if (!user) return;
-
-      await sbClient.from('questions').upsert({
-        id: question.id,
-        user_id: user.id,
-        content_type: question.content_type,
-        content_data: question.content_data,
-        is_used: question.is_used
-      });
-    }
-
-    function setupRealtimeSubscriptions() {
-      if (!sbClient) return;
-
-      sbClient.channel('public-changes')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, payload => {
-          if (payload.new) {
-            const idx = state.questions.findIndex(q => q.id === payload.new.id);
-            if (idx !== -1) {
-              state.questions[idx].is_used = payload.new.is_used;
-            } else {
-              state.questions.push(payload.new);
-            }
-            saveLocalData();
-            renderUI();
-          }
-        })
-        .subscribe();
-    }
-
-    async function checkAuthStatus() {
-      if (!sbClient) return;
-      const { data: { user } } = await sbClient.auth.getUser();
-      const statusText = document.getElementById('auth-status-text');
-      if (user) {
-        statusText.innerText = `Bulut Aktif: ${user.email}`;
-        statusText.classList.replace('text-slate-400', 'text-emerald-400');
-        // Buluttan verileri otomatik çek
-        fetchCloudData();
-      } else {
-        statusText.innerText = `Yerel Mod (Bulut Girişi Yapılmadı)`;
-      }
-    }
-
-    // Buluttan Öğrenci ve Soru Verilerini Otomatik Çekme
-    async function fetchCloudData() {
-      if (!sbClient) return;
       try {
-        const { data: { user } } = await sbClient.auth.getUser();
-        if (!user) return;
+        const [{ data: cloudStudents, error: sErr }, { data: cloudQuestions, error: qErr }] = await Promise.all([
+          sbClient.from('students').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+          sbClient.from('questions').select('*').eq('user_id', userId).order('created_at', { ascending: true })
+        ]);
 
-        showToast('Bulut verileri eşitleniyor...');
+        if (sErr) console.error('Öğrenciler çekilemedi:', sErr);
+        if (qErr) console.error('Sorular çekilemedi:', qErr);
 
-        // Öğrencileri Çek
-        const { data: cloudStudents, error: sErr } = await sbClient
-          .from('students')
-          .select('*')
-          .eq('user_id', user.id);
-
-        if (sErr) {
-          console.error('Öğrenciler çekilemedi:', sErr.message);
-        } else if (cloudStudents && cloudStudents.length > 0) {
-          state.students = cloudStudents.map(s => ({
-            id: s.id,
-            name: s.name,
-            selection_count: s.selection_count || 0,
-            selected_in_round: false
-          }));
+        if (Array.isArray(cloudStudents) && cloudStudents.length > 0) {
+          state.students = cloudStudents.map(cs => {
+            const localMatch = state.students.find(ls => ls.id === cs.id);
+            return {
+              id: cs.id,
+              name: cs.name,
+              selection_count: cs.selection_count || 0,
+              selected_in_round: localMatch ? Boolean(localMatch.selected_in_round) : false
+            };
+          });
         }
 
-        // Soruları Çek
-        const { data: cloudQuestions, error: qErr } = await sbClient
-          .from('questions')
-          .select('*')
-          .eq('user_id', user.id);
-
-        if (qErr) {
-          console.error('Sorular çekilemedi:', qErr.message);
-        } else if (cloudQuestions && cloudQuestions.length > 0) {
-          state.questions = cloudQuestions.map(q => ({
-            id: q.id,
-            content_type: q.content_type,
-            content_data: q.content_data,
-            is_used: Boolean(q.is_used)
+        if (Array.isArray(cloudQuestions) && cloudQuestions.length > 0) {
+          state.questions = cloudQuestions.map(cq => ({
+            id: cq.id,
+            content_type: cq.content_type === 'image' ? 'image' : 'text',
+            content_data: cq.content_data,
+            is_used: Boolean(cq.is_used)
           }));
         }
 
         saveLocalData();
         renderUI();
-        showToast('Bulut verileri başarıyla yüklendi!');
       } catch (err) {
-        console.error('Bulut verileri çekilirken hata oluştu:', err);
+        console.error('Bulut verileri eşitlenirken hata:', err);
+      }
+    }
+
+    // Bulut Eşitleme, Silme ve Auth Fonksiyonları
+    async function syncStudentToCloud(student) {
+      if (!sbClient || !student) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('students').upsert({
+          id: student.id,
+          user_id: user.id,
+          name: student.name,
+          selection_count: student.selection_count || 0
+        }, { onConflict: 'id' });
+
+        if (error) console.error('Öğrenci buluta kaydedilemedi:', error);
+      } catch (err) {
+        console.error('Öğrenci eşitleme hatası:', err);
+      }
+    }
+
+    async function deleteStudentFromCloud(studentId) {
+      if (!sbClient || !studentId) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('students').delete().eq('id', studentId).eq('user_id', user.id);
+        if (error) console.error('Öğrenci buluttan silinemedi:', error);
+      } catch (err) {
+        console.error('Öğrenci silme hatası:', err);
+      }
+    }
+
+    async function syncQuestionToCloud(question) {
+      if (!sbClient || !question) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('questions').upsert({
+          id: question.id,
+          user_id: user.id,
+          content_type: question.content_type,
+          content_data: question.content_data,
+          is_used: Boolean(question.is_used)
+        }, { onConflict: 'id' });
+
+        if (error) console.error('Soru buluta kaydedilemedi:', error);
+      } catch (err) {
+        console.error('Soru eşitleme hatası:', err);
+      }
+    }
+
+    async function deleteQuestionFromCloud(questionId) {
+      if (!sbClient || !questionId) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('questions').delete().eq('id', questionId).eq('user_id', user.id);
+        if (error) console.error('Soru buluttan silinemedi:', error);
+      } catch (err) {
+        console.error('Soru silme hatası:', err);
+      }
+    }
+
+    async function clearQuestionsFromCloud() {
+      if (!sbClient) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('questions').delete().eq('user_id', user.id);
+        if (error) console.error('Sorular buluttan temizlenemedi:', error);
+      } catch (err) {
+        console.error('Soru temizleme hatası:', err);
+      }
+    }
+
+    function setupRealtimeSubscriptions() {
+      if (!sbClient) return;
+
+      try {
+        sbClient.channel('public-changes')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, payload => {
+            if (payload.eventType === 'DELETE' && payload.old) {
+              state.questions = state.questions.filter(q => q.id !== payload.old.id);
+              saveLocalData();
+              renderUI();
+              return;
+            }
+
+            if (payload.new) {
+              const idx = state.questions.findIndex(q => q.id === payload.new.id);
+              const normalizedQ = {
+                id: payload.new.id,
+                content_type: payload.new.content_type === 'image' ? 'image' : 'text',
+                content_data: payload.new.content_data,
+                is_used: Boolean(payload.new.is_used)
+              };
+
+              if (idx !== -1) {
+                state.questions[idx] = normalizedQ;
+              } else {
+                state.questions.push(normalizedQ);
+              }
+              saveLocalData();
+              renderUI();
+            }
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, payload => {
+            if (payload.eventType === 'DELETE' && payload.old) {
+              state.students = state.students.filter(s => s.id !== payload.old.id);
+              saveLocalData();
+              renderUI();
+              return;
+            }
+
+            if (payload.new) {
+              const idx = state.students.findIndex(s => s.id === payload.new.id);
+              if (idx !== -1) {
+                state.students[idx].name = payload.new.name;
+                state.students[idx].selection_count = payload.new.selection_count || 0;
+              } else {
+                state.students.push({
+                  id: payload.new.id,
+                  name: payload.new.name,
+                  selection_count: payload.new.selection_count || 0,
+                  selected_in_round: false
+                });
+              }
+              saveLocalData();
+              renderUI();
+            }
+          })
+          .subscribe();
+      } catch (err) {
+        console.error('Realtime abonelik hatası:', err);
+      }
+    }
+
+    async function checkAuthStatus() {
+      if (!sbClient) {
+        updateAuthStatus('Oturum Açılmadı (Yerel Mod)', false);
+        return;
+      }
+
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (user) {
+          updateAuthStatus(`Bulut Aktif: ${user.email}`, true);
+          await pullAllFromCloud(user.id);
+        } else {
+          updateAuthStatus('Oturum Açılmadı (Yerel Mod)', false);
+        }
+      } catch (err) {
+        console.error('Oturum kontrol hatası:', err);
+      }
+    }
+
+    async function handleLogin() {
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-pass').value;
+
+      if (!sbClient) {
+        showToast('Lütfen önce Supabase URL ve Key kaydedin.');
+        return;
+      }
+      if (!email || !password) {
+        showToast('Lütfen e-posta ve şifre girin.');
+        return;
+      }
+
+      try {
+        const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+        if (error) {
+          showToast('Giriş Hatası: ' + error.message);
+          return;
+        }
+
+        if (data && data.user) {
+          updateAuthStatus(`Bulut Aktif: ${data.user.email}`, true);
+          await pullAllFromCloud(data.user.id);
+        }
+
+        closeModal('settings-modal');
+        showToast('Giriş başarılı! Bulut verileri eşitlendi.');
+      } catch (err) {
+        showToast('Giriş sırasında bir hata oluştu.');
       }
     }
 
     async function handleSignUp() {
-      const email = document.getElementById('auth-email').value;
+      const email = document.getElementById('auth-email').value.trim();
       const password = document.getElementById('auth-pass').value;
-      if (!sbClient) return alert('Lütfen önce Supabase URL ve Key kaydedin.');
 
-      const { error } = await sbClient.auth.signUp({ email, password });
-      if (error) alert('Kayıt Hatası: ' + error.message);
-      else alert('Kayıt başarılı! E-posta onayınızı kontrol edin.');
+      if (!sbClient) {
+        showToast('Lütfen önce Supabase URL ve Key kaydedin.');
+        return;
+      }
+      if (!email || !password) {
+        showToast('Lütfen e-posta ve şifre girin.');
+        return;
+      }
+
+      try {
+        const { error } = await sbClient.auth.signUp({ email, password });
+        if (error) {
+          showToast('Kayıt Hatası: ' + error.message);
+        } else {
+          showToast('Kayıt başarılı! E-posta onayınızı kontrol edin.');
+        }
+      } catch (err) {
+        showToast('Kayıt sırasında bir hata oluştu.');
+      }
     }
 
     function saveSupabaseSettings() {
@@ -956,7 +1007,7 @@
 
       initSupabase();
       closeModal('settings-modal');
-      alert('Supabase ayarları kaydedildi.');
+      showToast('Supabase ayarları kaydedildi.');
     }
 
     // Yardımcı Fonksiyonlar
@@ -978,11 +1029,11 @@
 
     function toggleFullscreen() {
       if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
+        document.documentElement.requestFullscreen().catch(() => {});
         document.getElementById('fs-icon').className = 'fa-solid fa-compress text-slate-300';
       } else {
         if (document.exitFullscreen) {
-          document.exitFullscreen();
+          document.exitFullscreen().catch(() => {});
           document.getElementById('fs-icon').className = 'fa-solid fa-expand text-slate-300';
         }
       }
@@ -998,6 +1049,14 @@
       toast.innerText = msg;
       document.body.appendChild(toast);
       setTimeout(() => toast.remove(), 3000);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
     function generateUUID() {
