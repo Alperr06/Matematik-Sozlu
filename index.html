@@ -400,38 +400,63 @@
 
     // Yerel Veri Yükleme
     function loadLocalData() {
-      const localS = localStorage.getItem('ms_students');
-      const localQ = localStorage.getItem('ms_questions');
-      const localR = localStorage.getItem('ms_round');
+      try {
+        const localS = localStorage.getItem('ms_students');
+        const localQ = localStorage.getItem('ms_questions');
+        const localR = localStorage.getItem('ms_round');
 
-      if (localS) state.students = JSON.parse(localS);
-      if (localQ) state.questions = JSON.parse(localQ);
-      if (localR) state.round = parseInt(localR) || 1;
+        if (localS) {
+          const parsedS = JSON.parse(localS);
+          if (Array.isArray(parsedS)) state.students = parsedS;
+        }
+        if (localQ) {
+          const parsedQ = JSON.parse(localQ);
+          if (Array.isArray(parsedQ)) state.questions = parsedQ;
+        }
+        if (localR) state.round = parseInt(localR, 10) || 1;
+      } catch (err) {
+        console.error('Yerel veriler okunurken hata oluştu:', err);
+      }
     }
 
     function saveLocalData() {
-      localStorage.setItem('ms_students', JSON.stringify(state.students));
-      localStorage.setItem('ms_questions', JSON.stringify(state.questions));
-      localStorage.setItem('ms_round', state.round.toString());
+      try {
+        localStorage.setItem('ms_students', JSON.stringify(state.students));
+        localStorage.setItem('ms_questions', JSON.stringify(state.questions));
+        localStorage.setItem('ms_round', String(state.round));
+      } catch (err) {
+        console.error('Yerel veriler kaydedilirken hata oluştu (kota dolmuş olabilir):', err);
+        showToast('Uyarı: Tarayıcı depolama alanı doldu, bulut bağlantısını kontrol edin.');
+      }
     }
 
-    // UI Güncelleme
+    // Üst bar istatistiklerini ve soru listesini güncelleyen ana arayüz fonksiyonu
     function renderUI() {
-      const usedQ = state.questions.filter(q => q.is_used).length;
-      const totalQ = state.questions.length;
+      try {
+        const usedQ = state.questions.filter(q => q.is_used).length;
+        const totalQ = state.questions.length;
+        const remainingQ = Math.max(0, totalQ - usedQ);
 
-      document.getElementById('stat-students').innerText = state.students.length;
-      document.getElementById('stat-rounds').innerText = state.round;
-      document.getElementById('stat-used-q').innerText = usedQ;
-      document.getElementById('stat-remaining-q').innerText = totalQ - usedQ;
+        const studentsEl = document.getElementById('stat-students');
+        const roundsEl = document.getElementById('stat-rounds');
+        const usedQEl = document.getElementById('stat-used-q');
+        const remainingQEl = document.getElementById('stat-remaining-q');
 
-      renderQuestionPoolList();
+        if (studentsEl) studentsEl.innerText = state.students.length;
+        if (roundsEl) roundsEl.innerText = state.round;
+        if (usedQEl) usedQEl.innerText = usedQ;
+        if (remainingQEl) remainingQEl.innerText = remainingQ;
+
+        renderQuestionPoolList();
+      } catch (err) {
+        console.error('Arayüz güncellenirken hata oluştu:', err);
+      }
     }
 
-    // Rastgele Öğrenci Seçimi
+    // Tur mantığına göre rastgele öğrenci seçer
     function selectRandomStudent() {
       if (state.students.length === 0) {
-        alert('Lütfen önce öğrenci listesi ekleyin!');
+        showToast('Lütfen önce öğrenci listesi ekleyin!');
         openModal('students-modal');
         return;
       }
@@ -439,9 +464,12 @@
       let availableStudents = state.students.filter(s => !s.selected_in_round);
 
       if (availableStudents.length === 0) {
-        state.round++;
-        state.students.forEach(s => s.selected_in_round = false);
+        state.round += 1;
+        state.students.forEach(s => {
+          s.selected_in_round = false;
+        });
         availableStudents = [...state.students];
+        showToast(`Yeni tura geçildi! Tur: ${state.round}`);
       }
 
       const randomIndex = Math.floor(Math.random() * availableStudents.length);
@@ -452,26 +480,30 @@
 
       state.history.push({ type: 'student', studentId: chosenStudent.id });
 
-      document.getElementById('selected-student-display').innerText = chosenStudent.name;
+      const displayEl = document.getElementById('selected-student-display');
+      if (displayEl) displayEl.innerText = chosenStudent.name;
 
       saveLocalData();
       syncStudentToCloud(chosenStudent);
       renderUI();
     }
 
-    // Rastgele Soru Seçimi
+    // Kullanılmamış sorulardan rastgele soru seçer; biterse havuzu sıfırlayıp yeniden başlatır
     function drawRandomQuestion() {
-      let unusedQuestions = state.questions.filter(q => !q.is_used);
-
-      // Tüm sorular kullanıldıysa soru havuzunu sıfırla ve yeniden başlat
-      if (unusedQuestions.length === 0 && state.questions.length > 0) {
-        state.questions.forEach(q => q.is_used = false);
-        unusedQuestions = [...state.questions];
-        showToast('Tüm sorular tamamlandı! Soru havuzu sıfırlandı ve yeniden başlatıldı.');
-      } else if (state.questions.length === 0) {
-        alert('Soru havuzunda henüz soru bulunmuyor! Lütfen "Soru Yükle" butonundan soru ekleyin.');
+      if (state.questions.length === 0) {
+        showToast('Soru havuzunda hiç soru yok. Önce soru yükleyin.');
         openModal('questions-modal');
         return;
+      }
+
+      let unusedQuestions = state.questions.filter(q => !q.is_used);
+
+      if (unusedQuestions.length === 0) {
+        state.questions.forEach(q => {
+          q.is_used = false;
+        });
+        unusedQuestions = [...state.questions];
+        showToast('Soru havuzu tamamlandı! Havuz sıfırlandı ve yeni tur başladı.');
       }
 
       const randomIndex = Math.floor(Math.random() * unusedQuestions.length);
@@ -488,22 +520,25 @@
       renderUI();
     }
 
+    // Seçilen metin veya görsel soruyu ana ekranda gösterir
     function displayQuestion(q) {
       const emptyState = document.getElementById('question-empty-state');
       const textDisplay = document.getElementById('question-text-display');
       const imgWrapper = document.getElementById('question-image-wrapper');
       const imgDisplay = document.getElementById('question-image-display');
 
-      emptyState.classList.add('hidden');
+      if (emptyState) emptyState.classList.add('hidden');
 
       if (q.content_type === 'text') {
-        imgWrapper.classList.add('hidden');
-        textDisplay.classList.remove('hidden');
-        textDisplay.innerText = q.content_data;
+        if (imgWrapper) imgWrapper.classList.add('hidden');
+        if (textDisplay) {
+          textDisplay.classList.remove('hidden');
+          textDisplay.innerText = q.content_data;
+        }
       } else {
-        textDisplay.classList.add('hidden');
-        imgWrapper.classList.remove('hidden');
-        imgDisplay.src = q.content_data;
+        if (textDisplay) textDisplay.classList.add('hidden');
+        if (imgWrapper) imgWrapper.classList.remove('hidden');
+        if (imgDisplay) imgDisplay.src = q.content_data;
       }
     }
 
@@ -545,7 +580,7 @@
 
       Array.from(files).forEach(file => {
         const reader = new FileReader();
-        reader.onload = (e) => {
+        reader.onload = async (e) => {
           const base64Data = e.target.result;
           const newQ = {
             id: generateUUID(),
@@ -557,74 +592,189 @@
           state.questions.push(newQ);
           saveLocalData();
           renderUI();
-          syncQuestionToCloud(newQ);
+          await syncQuestionToCloud(newQ);
+          showToast('Görsel soru kaydedildi.');
         };
         reader.readAsDataURL(file);
       });
     }
 
     // Metin Soru Yükleme
-    function saveTextQuestions() {
+    async function saveTextQuestions() {
       const inputEl = document.getElementById('text-questions-input');
       const input = inputEl.value.trim();
       if (!input) {
-        alert('Lütfen en az bir soru metni girin.');
+        showToast('Lütfen en az bir soru metni girin.');
         return;
       }
 
-      const lines = input.split('\n').filter(l => l.trim().length > 0);
-      lines.forEach(line => {
-        const newQ = {
-          id: generateUUID(),
-          content_type: 'text',
-          content_data: line.trim(),
-          is_used: false
-        };
-        state.questions.push(newQ);
-        syncQuestionToCloud(newQ);
-      });
+      const lines = input.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const newQuestions = lines.map(line => ({
+        id: generateUUID(),
+        content_type: 'text',
+        content_data: line,
+        is_used: false
+      }));
 
+      state.questions.push(...newQuestions);
       inputEl.value = '';
       saveLocalData();
       renderUI();
-      showToast(`${lines.length} adet metin sorusu eklendi.`);
+
+      for (const q of newQuestions) {
+        await syncQuestionToCloud(q);
+      }
+
+      showToast(`${newQuestions.length} adet metin sorusu kaydedildi.`);
     }
 
     // Öğrenci Listesi Kaydetme
-    function saveStudentList() {
+    async function saveStudentList() {
       const input = document.getElementById('student-list-input').value.trim();
-      const lines = input.split('\n').filter(l => l.trim().length > 0);
+      const lines = input.split('\n').map(l => l.trim()).filter(l => l.length > 0);
 
-      state.students = lines.map(name => {
-        const cleanName = name.trim();
-        const existing = state.students.find(s => s.name === cleanName);
-        const studentObj = existing || {
+      const previousStudents = [...state.students];
+      const updatedStudents = lines.map(cleanName => {
+        const existing = previousStudents.find(s => s.name === cleanName);
+        return existing || {
           id: generateUUID(),
           name: cleanName,
           selection_count: 0,
           selected_in_round: false
         };
-        syncStudentToCloud(studentObj);
-        return studentObj;
       });
 
+      // Listeden çıkarılan öğrencileri bulutta da sil
+      const removedStudents = previousStudents.filter(
+        prev => !updatedStudents.some(curr => curr.id === prev.id)
+      );
+
+      state.students = updatedStudents;
       saveLocalData();
       renderUI();
       closeModal('students-modal');
+
+      for (const s of updatedStudents) {
+        await syncStudentToCloud(s);
+      }
+      for (const rem of removedStudents) {
+        await deleteStudentFromCloud(rem.id);
+      }
+
       showToast(`${state.students.length} öğrenci kaydedildi.`);
     }
 
-    function resetStudentTours() {
-      if (confirm('Tüm öğrencilerin tur seçim geçmişi sıfırlanacak. Onaylıyor musunuz?')) {
-        state.round = 1;
-        state.students.forEach(s => {
-          s.selected_in_round = false;
-          s.selection_count = 0;
-          syncStudentToCloud(s);
-        });
-        document.getElementById('selected-student-display').innerText = '---';
-        saveLocalData();
-        renderUI();
+    async function resetStudentTours() {
+      state.round = 1;
+      state.students.forEach(s => {
+        s.selected_in_round = false;
+        s.selection_count = 0;
+      });
+      document.getElementById('selected-student-display').innerText = '---';
+      saveLocalData();
+      renderUI();
+
+      for (const s of state.students) {
+        await syncStudentToCloud(s);
+      }
+      showToast('Tur seçimleri ve öğrenci sayaçları sıfırlandı.');
+    }
+
+    async function clearAllQuestions() {
+      const idsToDelete = state.questions.map(q => q.id);
+      state.questions = [];
+      document.getElementById('question-empty-state').classList.remove('hidden');
+      document.getElementById('question-text-display').classList.add('hidden');
+      document.getElementById('question-image-wrapper').classList.add('hidden');
+      saveLocalData();
+      renderUI();
+
+      for (const id of idsToDelete) {
+        await deleteQuestionFromCloud(id);
+      }
+      showToast('Tüm soru havuzu temizlendi.');
+    }
+    async function deleteQuestion(id) {
+      state.questions = state.questions.filter(q => q.id !== id);
+      saveLocalData();
+      renderUI();
+      await deleteQuestionFromCloud(id);
+      showToast('Soru silindi.');
+    }
+
+    // Bulut Eşitleme ve Auth Fonksiyonları
+    async function syncStudentToCloud(student) {
+      if (!sbClient) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('students').upsert({
+          id: student.id,
+          user_id: user.id,
+          name: student.name,
+          selection_count: student.selection_count || 0
+        }, { onConflict: 'id' });
+
+        if (error) console.error('Öğrenci buluta kaydedilemedi:', error.message);
+      } catch (err) {
+        console.error('Öğrenci bulut senkronizasyon hatası:', err);
+      }
+    }
+
+    async function deleteStudentFromCloud(studentId) {
+      if (!sbClient) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient
+          .from('students')
+          .delete()
+          .eq('id', studentId)
+          .eq('user_id', user.id);
+
+        if (error) console.error('Öğrenci buluttan silinemedi:', error.message);
+      } catch (err) {
+        console.error('Öğrenci bulut silme hatası:', err);
+      }
+    }
+
+    async function syncQuestionToCloud(question) {
+      if (!sbClient) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient.from('questions').upsert({
+          id: question.id,
+          user_id: user.id,
+          content_type: question.content_type,
+          content_data: question.content_data,
+          is_used: Boolean(question.is_used)
+        }, { onConflict: 'id' });
+
+        if (error) console.error('Soru buluta kaydedilemedi:', error.message);
+      } catch (err) {
+        console.error('Soru bulut senkronizasyon hatası:', err);
+      }
+    }
+
+    async function deleteQuestionFromCloud(questionId) {
+      if (!sbClient) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
+
+        const { error } = await sbClient
+          .from('questions')
+          .delete()
+          .eq('id', questionId)
+          .eq('user_id', user.id);
+
+        if (error) console.error('Soru buluttan silinemedi:', error.message);
+      } catch (err) {
+        console.error('Soru bulut silme hatası:', err);
       }
     }
 
@@ -727,22 +877,61 @@
       if (user) {
         statusText.innerText = `Bulut Aktif: ${user.email}`;
         statusText.classList.replace('text-slate-400', 'text-emerald-400');
+        // Buluttan verileri otomatik çek
+        fetchCloudData();
       } else {
         statusText.innerText = `Yerel Mod (Bulut Girişi Yapılmadı)`;
       }
     }
 
-    async function handleLogin() {
-      const email = document.getElementById('auth-email').value;
-      const password = document.getElementById('auth-pass').value;
-      if (!sbClient) return alert('Lütfen önce Supabase URL ve Key kaydedin.');
+    // Buluttan Öğrenci ve Soru Verilerini Otomatik Çekme
+    async function fetchCloudData() {
+      if (!sbClient) return;
+      try {
+        const { data: { user } } = await sbClient.auth.getUser();
+        if (!user) return;
 
-      const { error } = await sbClient.auth.signInWithPassword({ email, password });
-      if (error) alert('Giriş Hatası: ' + error.message);
-      else {
-        alert('Giriş Başarılı!');
-        checkAuthStatus();
-        closeModal('settings-modal');
+        showToast('Bulut verileri eşitleniyor...');
+
+        // Öğrencileri Çek
+        const { data: cloudStudents, error: sErr } = await sbClient
+          .from('students')
+          .select('*')
+          .eq('user_id', user.id);
+
+        if (sErr) {
+          console.error('Öğrenciler çekilemedi:', sErr.message);
+        } else if (cloudStudents && cloudStudents.length > 0) {
+          state.students = cloudStudents.map(s => ({
+            id: s.id,
+            name: s.name,
+            selection_count: s.selection_count || 0,
+            selected_in_round: false
+          }));
+        }
+
+        // Soruları Çek
+        const { data: cloudQuestions, error: qErr } = await sbClient
+          .from('questions')
+          .select('*')
+          .eq('user_id', user.id);
+
+        if (qErr) {
+          console.error('Sorular çekilemedi:', qErr.message);
+        } else if (cloudQuestions && cloudQuestions.length > 0) {
+          state.questions = cloudQuestions.map(q => ({
+            id: q.id,
+            content_type: q.content_type,
+            content_data: q.content_data,
+            is_used: Boolean(q.is_used)
+          }));
+        }
+
+        saveLocalData();
+        renderUI();
+        showToast('Bulut verileri başarıyla yüklendi!');
+      } catch (err) {
+        console.error('Bulut verileri çekilirken hata oluştu:', err);
       }
     }
 
