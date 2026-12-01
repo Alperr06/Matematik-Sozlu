@@ -461,10 +461,16 @@
 
     // Rastgele Soru Seçimi
     function drawRandomQuestion() {
-      const unusedQuestions = state.questions.filter(q => !q.is_used);
+      let unusedQuestions = state.questions.filter(q => !q.is_used);
 
-      if (unusedQuestions.length === 0) {
-        alert('Kullanılmamış soru kalmadı! Tüm sorular tamamlandı.');
+      // Tüm sorular kullanıldıysa soru havuzunu sıfırla ve yeniden başlat
+      if (unusedQuestions.length === 0 && state.questions.length > 0) {
+        state.questions.forEach(q => q.is_used = false);
+        unusedQuestions = [...state.questions];
+        showToast('Tüm sorular tamamlandı! Soru havuzu sıfırlandı ve yeniden başlatıldı.');
+      } else if (state.questions.length === 0) {
+        alert('Soru havuzunda henüz soru bulunmuyor! Lütfen "Soru Yükle" butonundan soru ekleyin.');
+        openModal('questions-modal');
         return;
       }
 
