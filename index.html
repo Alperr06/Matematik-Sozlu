@@ -968,8 +968,10 @@
     }
 
     async function handleLogin() {
-      const email = document.getElementById('auth-email').value.trim();
-      const password = document.getElementById('auth-pass').value;
+      const emailEl = document.getElementById('auth-email');
+      const passEl = document.getElementById('auth-pass');
+      const email = emailEl ? emailEl.value.trim() : '';
+      const password = passEl ? passEl.value : '';
       const client = ensureSupabaseClient();
 
       if (!client) {
@@ -1005,7 +1007,7 @@
         closeModal('settings-modal');
         showToast('Giriş başarılı! Bulut verileri eşitlendi.');
       } catch (err) {
-        setAuthFeedback('Giriş sırasında bir hata oluştu.', true);
+        setAuthFeedback('Giriş sırasında bir hata oluştu: ' + (err && err.message ? err.message : ''), true);
         showToast('Giriş sırasında bir hata oluştu.');
       } finally {
         if (loginBtn) loginBtn.disabled = false;
@@ -1013,8 +1015,10 @@
     }
 
     async function handleSignUp() {
-      const email = document.getElementById('auth-email').value.trim();
-      const password = document.getElementById('auth-pass').value;
+      const emailEl = document.getElementById('auth-email');
+      const passEl = document.getElementById('auth-pass');
+      const email = emailEl ? emailEl.value.trim() : '';
+      const password = passEl ? passEl.value : '';
       const client = ensureSupabaseClient();
 
       if (!client) {
@@ -1025,6 +1029,11 @@
       if (!email || !password) {
         setAuthFeedback('Lütfen e-posta ve şifre girin.', true);
         showToast('Lütfen e-posta ve şifre girin.');
+        return;
+      }
+      if (password.length < 6) {
+        setAuthFeedback('Şifre en az 6 karakter olmalıdır.', true);
+        showToast('Şifre en az 6 karakter olmalıdır.');
         return;
       }
 
@@ -1049,35 +1058,10 @@
           showToast('Kayıt başarılı! E-posta onayınızı kontrol edin.');
         }
       } catch (err) {
-        setAuthFeedback('Kayıt sırasında bir hata oluştu.', true);
+        setAuthFeedback('Kayıt sırasında bir hata oluştu: ' + (err && err.message ? err.message : ''), true);
         showToast('Kayıt sırasında bir hata oluştu.');
       } finally {
         if (signupBtn) signupBtn.disabled = false;
-      }
-    }
-
-    async function handleSignUp() {
-      const email = document.getElementById('auth-email').value.trim();
-      const password = document.getElementById('auth-pass').value;
-
-      if (!sbClient) {
-        showToast('Lütfen önce Supabase URL ve Key kaydedin.');
-        return;
-      }
-      if (!email || !password) {
-        showToast('Lütfen e-posta ve şifre girin.');
-        return;
-      }
-
-      try {
-        const { error } = await sbClient.auth.signUp({ email, password });
-        if (error) {
-          showToast('Kayıt Hatası: ' + error.message);
-        } else {
-          showToast('Kayıt başarılı! E-posta onayınızı kontrol edin.');
-        }
-      } catch (err) {
-        showToast('Kayıt sırasında bir hata oluştu.');
       }
     }
 
