@@ -302,11 +302,13 @@
 
         <div id="auth-box">
           <p class="font-bold text-slate-300 mb-2">Öğretmen Hesabı Girişi</p>
-          <input type="email" id="auth-email" placeholder="E-posta" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 mb-2 text-slate-200">
-          <input type="password" id="auth-pass" placeholder="Şifre" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 mb-3 text-slate-200">
+          <p class="text-[11px] text-slate-400 mb-2">Supabase şifreniz değil; uygulama hesabınız için e-posta ve şifre girin. İlk kez giriyorsanız önce <strong>Kayıt Ol</strong>'a basın.</p>
+          <input type="email" id="auth-email" placeholder="E-posta (ör: ogretmen@okul.com)" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 mb-2 text-slate-200">
+          <input type="password" id="auth-pass" placeholder="Şifre (en az 6 karakter)" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 mb-2 text-slate-200">
+          <p id="auth-feedback" class="text-[11px] text-amber-300 mb-2 min-h-[16px]"></p>
           <div class="flex gap-2">
-            <button type="button" onclick="handleLogin()" class="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold cursor-pointer">Giriş Yap</button>
-            <button type="button" onclick="handleSignUp()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-bold cursor-pointer">Kayıt Ol</button>
+            <button type="button" id="btn-login" onclick="handleLogin()" class="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold cursor-pointer">Giriş Yap</button>
+            <button type="button" id="btn-signup" onclick="handleSignUp()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-bold cursor-pointer">Kayıt Ol</button>
           </div>
         </div>
       </div>
@@ -369,6 +371,32 @@
     }
 
     // Supabase Bağlantısı ve Oturum Dinleyicisi
+    function ensureSupabaseClient() {
+      const urlInput = document.getElementById('cfg-url');
+      const keyInput = document.getElementById('cfg-key');
+      const url = (urlInput ? urlInput.value.trim() : '') || state.supabaseUrl;
+      const key = (keyInput ? keyInput.value.trim() : '') || state.supabaseKey;
+
+      if (!url || !key) return null;
+
+      if (!sbClient || url !== state.supabaseUrl || key !== state.supabaseKey) {
+        state.supabaseUrl = url;
+        state.supabaseKey = key;
+        localStorage.setItem('sb_url', url);
+        localStorage.setItem('sb_key', key);
+        sbClient = window.supabase.createClient(url, key);
+      }
+      return sbClient;
+    }
+
+    function setAuthFeedback(msg, isError = false) {
+      const el = document.getElementById('auth-feedback');
+      if (!el) return;
+      el.innerText = msg;
+      el.classList.remove('text-amber-300', 'text-rose-400', 'text-emerald-400');
+      el.classList.add(isError ? 'text-rose-400' : 'text-emerald-400');
+    }
+
     function initSupabase() {
       if (!state.supabaseUrl || !state.supabaseKey) {
         updateAuthStatus('Oturum Açılmadı (Yerel Mod)', false);
@@ -942,19 +970,27 @@
     async function handleLogin() {
       const email = document.getElementById('auth-email').value.trim();
       const password = document.getElementById('auth-pass').value;
+      const client = ensureSupabaseClient();
 
-      if (!sbClient) {
+      if (!client) {
+        setAuthFeedback('Önce Supabase Project URL ve Anon Key girin.', true);
         showToast('Lütfen önce Supabase URL ve Key kaydedin.');
         return;
       }
       if (!email || !password) {
+        setAuthFeedback('Lütfen e-posta ve şifre girin.', true);
         showToast('Lütfen e-posta ve şifre girin.');
         return;
       }
 
+      const loginBtn = document.getElementById('btn-login');
+      if (loginBtn) loginBtn.disabled = true;
+      setAuthFeedback('Giriş yapılıyor...');
+
       try {
-        const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
         if (error) {
+          setAuthFeedback('Giriş Hatası: ' + error.message, true);
           showToast('Giriş Hatası: ' + error.message);
           return;
         }
@@ -962,12 +998,61 @@
         if (data && data.user) {
           updateAuthStatus(`Bulut Aktif: ${data.user.email}`, true);
           await pullAllFromCloud(data.user.id);
+          setupRealtimeSubscriptions();
         }
 
+        setAuthFeedback('Giriş başarılı!');
         closeModal('settings-modal');
         showToast('Giriş başarılı! Bulut verileri eşitlendi.');
       } catch (err) {
+        setAuthFeedback('Giriş sırasında bir hata oluştu.', true);
         showToast('Giriş sırasında bir hata oluştu.');
+      } finally {
+        if (loginBtn) loginBtn.disabled = false;
+      }
+    }
+
+    async function handleSignUp() {
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-pass').value;
+      const client = ensureSupabaseClient();
+
+      if (!client) {
+        setAuthFeedback('Önce Supabase Project URL ve Anon Key girin.', true);
+        showToast('Lütfen önce Supabase URL ve Key kaydedin.');
+        return;
+      }
+      if (!email || !password) {
+        setAuthFeedback('Lütfen e-posta ve şifre girin.', true);
+        showToast('Lütfen e-posta ve şifre girin.');
+        return;
+      }
+
+      const signupBtn = document.getElementById('btn-signup');
+      if (signupBtn) signupBtn.disabled = true;
+      setAuthFeedback('Kayıt oluşturuluyor...');
+
+      try {
+        const { data, error } = await client.auth.signUp({ email, password });
+        if (error) {
+          setAuthFeedback('Kayıt Hatası: ' + error.message, true);
+          showToast('Kayıt Hatası: ' + error.message);
+        } else if (data && data.session && data.user) {
+          updateAuthStatus(`Bulut Aktif: ${data.user.email}`, true);
+          await pullAllFromCloud(data.user.id);
+          setupRealtimeSubscriptions();
+          setAuthFeedback('Kayıt ve giriş başarılı!');
+          closeModal('settings-modal');
+          showToast('Hesap oluşturuldu ve giriş yapıldı!');
+        } else {
+          setAuthFeedback('Kayıt başarılı! E-posta doğrulaması açıksa gelen kutunuzu kontrol edin.');
+          showToast('Kayıt başarılı! E-posta onayınızı kontrol edin.');
+        }
+      } catch (err) {
+        setAuthFeedback('Kayıt sırasında bir hata oluştu.', true);
+        showToast('Kayıt sırasında bir hata oluştu.');
+      } finally {
+        if (signupBtn) signupBtn.disabled = false;
       }
     }
 
