@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Matematik Sözlü</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bordo: {
+              DEFAULT: '#800020',
+              dark: '#500b18',
+              deep: '#2c060d',
+              light: '#a31c38',
+              soft: '#420a13'
+            },
+            mavi: {
+              DEFAULT: '#1e3a8a',
+              dark: '#0f172a',
+              light: '#3b82f6',
+              accent: '#2563eb',
+              soft: '#1e293b'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background: linear-gradient(135deg, #2c060d 0%, #0f172a 100%);
+      color: #f8fafc;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      min-height: 100vh;
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.75);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .bordo-gradient-btn {
+      background: linear-gradient(135deg, #a31c38 0%, #500b18 100%);
+      box-shadow: 0 4px 15px rgba(163, 28, 56, 0.4);
+    }
+    .bordo-gradient-btn:hover {
+      background: linear-gradient(135deg, #b82342 0%, #630f20 100%);
+    }
+    .mavi-gradient-btn {
+      background: linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%);
+      box-shadow: 0 4px 15px rgba(37, 99, 235, 0.4);
+    }
+    .mavi-gradient-btn:hover {
+      background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    }
+    .question-image-fit {
+      max-height: 62vh;
+      object-fit: contain;
+      width: 100%;
+    }
+    .custom-modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(8px);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+  <!-- Header / Üst Bar -->
+  <header class="glass-card border-b border-white/10 px-6 py-3 flex flex-wrap justify-between items-center gap-4 sticky top-0 z-40">
+    <div class="flex items-center gap-3">
+      <div class="bg-bordo-light w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xl shadow-lg">
+        <i class="fa-solid fa-calculator text-white"></i>
+      </div>
+      <div>
+        <h1 class="font-extrabold text-xl tracking-wider text-white">MATEMATİK SÖZLÜ</h1>
+        <p class="text-xs text-slate-400" id="auth-status-text">Oturum Açılmadı (Yerel Mod)</p>
+      </div>
+    </div>
+
+    <!-- İstatistikler Barı -->
+    <div class="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm font-medium">
+      <div class="bg-slate-800/80 px-3 py-1.5 rounded-lg border border-white/5 flex items-center gap-2">
+        <i class="fa-solid fa-users text-blue-400"></i>
+        <span>Öğrenci: <strong id="stat-students" class="text-blue-300">0</strong></span>
+      </div>
+      <div class="bg-slate-800/80 px-3 py-1.5 rounded-lg border border-white/5 flex items-center gap-2">
+        <i class="fa-solid fa-rotate text-amber-400"></i>
+        <span>Tur: <strong id="stat-rounds" class="text-amber-300">1</strong></span>
+      </div>
+      <div class="bg-slate-800/80 px-3 py-1.5 rounded-lg border border-white/5 flex items-center gap-2">
+        <i class="fa-solid fa-circle-check text-emerald-400"></i>
+        <span>Kullanılan: <strong id="stat-used-q" class="text-emerald-300">0</strong></span>
+      </div>
+      <div class="bg-slate-800/80 px-3 py-1.5 rounded-lg border border-white/5 flex items-center gap-2">
+        <i class="fa-solid fa-layer-group text-rose-400"></i>
+        <span>Kalan Soru: <strong id="stat-remaining-q" class="text-rose-300">0</strong></span>
+      </div>
+    </div>
+
+    <!-- Üst Buton Grubu -->
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="openModal('students-modal')" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold flex items-center gap-2 transition cursor-pointer">
+        <i class="fa-solid fa-user-gear text-blue-400"></i> <span>Öğrenciler</span>
+      </button>
+      <button type="button" onclick="openModal('questions-modal')" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold flex items-center gap-2 transition cursor-pointer">
+        <i class="fa-solid fa-folder-plus text-emerald-400"></i> <span>Soru Yükle</span>
+      </button>
+      <button type="button" onclick="openModal('settings-modal')" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold flex items-center gap-2 transition cursor-pointer">
+        <i class="fa-solid fa-gear text-slate-300"></i>
+      </button>
+      <button type="button" onclick="toggleFullscreen()" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold transition cursor-pointer">
+        <i class="fa-solid fa-expand text-slate-300" id="fs-icon"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Ağ Uyarı Bandı -->
+  <div id="network-warning" class="hidden bg-amber-600 text-white text-xs font-bold py-1 px-4 text-center">
+    <i class="fa-solid fa-triangle-exclamation mr-1"></i> İnternet bağlantısı kesildi. Yapılan değişiklikler yerel hafızaya kaydediliyor.
+  </div>
+
+  <!-- Ana Sahne -->
+  <main class="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full flex flex-col gap-4">
+    
+    <!-- ÜST KISIM: Küçük Öğrenci Seçim Kartı -->
+    <section class="glass-card rounded-2xl p-4 border border-bordo-light/30 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-4 w-full sm:w-auto">
+        <button type="button" onclick="selectRandomStudent()" class="bordo-gradient-btn text-white px-6 py-3.5 rounded-xl font-bold text-base sm:text-lg flex items-center justify-center gap-3 transition active:scale-95 shadow-lg w-full sm:w-auto cursor-pointer">
+          <i class="fa-solid fa-shuffle text-xl"></i>
+          <span>ÖĞRENCİ SEÇ</span>
+        </button>
+      </div>
+
+      <!-- Seçilen Öğrenci İsmi (Odak Alanı) -->
+      <div class="flex-1 text-center bg-slate-900/60 py-2.5 px-6 rounded-xl border border-white/10 min-h-[56px] flex items-center justify-center">
+        <span id="selected-student-display" class="text-2xl sm:text-3xl font-extrabold text-amber-300 tracking-wide">
+          ---
+        </span>
+      </div>
+
+      <!-- Geri Al Butonu -->
+      <div class="w-full sm:w-auto flex justify-end">
+        <button type="button" onclick="undoLastAction()" class="bg-slate-800 hover:bg-slate-700 border border-white/10 px-4 py-3 rounded-xl text-xs font-bold text-slate-300 flex items-center justify-center gap-2 transition w-full sm:w-auto cursor-pointer">
+          <i class="fa-solid fa-rotate-left text-amber-400"></i>
+          <span>GERİ AL</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ALT KISIM: Genişletilmiş Dev Soru Gösterim Alanı -->
+    <section class="glass-card rounded-2xl p-4 md:p-6 border border-mavi-light/30 shadow-2xl flex-1 flex flex-col justify-between min-h-[480px]">
+      
+      <!-- Soru Başlık & Soru Getir Butonu Barı -->
+      <div class="flex items-center justify-between gap-4 border-b border-white/10 pb-3 mb-3">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-circle-question text-mavi-light text-xl"></i>
+          <h2 class="font-bold text-slate-300 text-sm sm:text-base">SORU EKRANI</h2>
+        </div>
+        <button type="button" onclick="drawRandomQuestion()" class="mavi-gradient-btn text-white px-6 py-2.5 rounded-xl font-bold text-sm sm:text-base flex items-center gap-2 transition active:scale-95 shadow-lg cursor-pointer">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+          <span>SORU GETİR</span>
+        </button>
+      </div>
+
+      <!-- Soru İçerik Kutusu (Dev Canvas/Görsel Alanı) -->
+      <div class="flex-1 flex items-center justify-center bg-slate-950/80 rounded-xl p-4 border border-white/5 overflow-hidden min-h-[360px]">
+        
+        <!-- Boş Durum -->
+        <div id="question-empty-state" class="text-center text-slate-500 my-auto">
+          <i class="fa-solid fa-file-circle-question text-6xl mb-3 opacity-30 text-mavi-light"></i>
+          <p class="text-base font-medium">Soru getirmek için yukarıdaki <strong class="text-mavi-light">"SORU GETİR"</strong> butonuna basınız.</p>
+          <p class="text-xs text-slate-600 mt-1">Ekran görüntüsü yapıştırmak için <code class="bg-slate-800 px-1.5 py-0.5 rounded text-amber-400">Ctrl + V</code> yapabilirsiniz.</p>
+        </div>
+
+        <!-- Metin Sorusu -->
+        <div id="question-text-display" class="hidden text-xl sm:text-3xl font-semibold text-slate-100 text-center leading-relaxed max-w-4xl max-h-[60vh] overflow-y-auto my-auto p-4"></div>
+
+        <!-- Görsel Sorusu -->
+        <div id="question-image-wrapper" class="hidden w-full h-full flex items-center justify-center">
+          <img id="question-image-display" src="" alt="Soru Görseli" class="question-image-fit rounded-lg shadow-2xl">
+        </div>
+
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Hazırlayan İmzası -->
+  <footer class="text-right px-6 py-2 text-xs text-slate-400/80 font-medium tracking-wide">
+    Hazırlayan: <span class="text-slate-300 font-semibold">Alper Y.</span>
+  </footer>
+
+  <!-- MODAL 1: Öğrenci Yönetimi -->
+  <div id="students-modal" class="custom-modal p-4">
+    <div class="glass-card bg-slate-900 border border-white/10 w-full max-w-2xl rounded-2xl p-6 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex justify-between items-center mb-4 border-b border-white/10 pb-3">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-users text-blue-400"></i> Öğrenci Listesi Düzenle
+        </h3>
+        <button type="button" onclick="closeModal('students-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <p class="text-xs text-slate-400 mb-2">Her satıra bir öğrenci ismi gelecek şekilde yazabilir veya kopyalayıp yapıştırabilirsiniz.</p>
+      <textarea id="student-list-input" class="w-full flex-1 bg-slate-950 border border-white/10 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono resize-none min-h-[220px]" placeholder="Ahmet Yılmaz&#10;Ayşe Kaya&#10;Mehmet Demir"></textarea>
+      
+      <div class="mt-4 flex justify-between items-center pt-3 border-t border-white/10">
+        <button type="button" onclick="resetStudentTours()" class="text-xs text-amber-400 hover:text-amber-300 font-medium flex items-center gap-1 cursor-pointer">
+          <i class="fa-solid fa-arrows-rotate"></i> Tur Seçimlerini Sıfırla
+        </button>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeModal('students-modal')" class="px-4 py-2 bg-slate-800 rounded-xl text-xs font-semibold hover:bg-slate-700 cursor-pointer">İptal</button>
+          <button type="button" onclick="saveStudentList()" class="px-5 py-2 bordo-gradient-btn text-white rounded-xl text-xs font-bold cursor-pointer">Kaydet</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Soru Yükleme & Yönetim -->
+  <div id="questions-modal" class="custom-modal p-4">
+    <div class="glass-card bg-slate-900 border border-white/10 w-full max-w-3xl rounded-2xl p-6 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex justify-between items-center mb-4 border-b border-white/10 pb-3">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-folder-plus text-emerald-400"></i> Soru Havuzu Yükle / Düzenle
+        </h3>
+        <button type="button" onclick="closeModal('questions-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+
+      <!-- Tab Butonları -->
+      <div class="flex gap-2 mb-4 bg-slate-950 p-1 rounded-xl border border-white/5 text-xs">
+        <button type="button" onclick="switchTab('tab-img')" id="btn-tab-img" class="flex-1 py-2 rounded-lg font-bold bg-slate-800 text-white cursor-pointer">Görsel Yükle (JPG/PNG)</button>
+        <button type="button" onclick="switchTab('tab-txt')" id="btn-tab-txt" class="flex-1 py-2 rounded-lg font-bold text-slate-400 hover:text-white cursor-pointer">Metin Soruları</button>
+        <button type="button" onclick="switchTab('tab-list')" id="btn-tab-list" class="flex-1 py-2 rounded-lg font-bold text-slate-400 hover:text-white cursor-pointer">Soru Havuzu Listesi</button>
+      </div>
+
+      <!-- Tab 1: Görsel Yükleme -->
+      <div id="tab-img" class="tab-content flex-1 flex flex-col gap-3">
+        <div class="border-2 border-dashed border-slate-700 hover:border-emerald-500/50 rounded-xl p-6 text-center bg-slate-950/50 transition cursor-pointer" onclick="document.getElementById('img-file-input').click()">
+          <i class="fa-solid fa-cloud-arrow-up text-3xl text-emerald-400 mb-2"></i>
+          <p class="text-sm font-semibold text-slate-200">Görselleri Seçmek İçin Tıklayın veya Sürükleyin</p>
+          <p class="text-xs text-slate-400 mt-1">PNG, JPG, JPEG, WEBP desteklenir. Birden fazla dosya seçebilirsiniz.</p>
+          <p class="text-xs text-amber-400 font-bold mt-2"><i class="fa-solid fa-paste"></i> Ekran görüntüsünü Ctrl + V ile de yapıştırabilirsiniz!</p>
+          <input type="file" id="img-file-input" multiple accept="image/png,image/jpeg,image/webp" class="hidden" onchange="handleImageUpload(this.files); this.value='';">
+        </div>
+      </div>
+
+      <!-- Tab 2: Metin Yükleme -->
+      <div id="tab-txt" class="tab-content hidden flex-1 flex flex-col gap-3">
+        <p class="text-xs text-slate-400">Her satıra ayrı bir soru metni yazarak topluca ekleyebilirsiniz.</p>
+        <textarea id="text-questions-input" class="w-full flex-1 bg-slate-950 border border-white/10 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:border-emerald-500 font-sans resize-none min-h-[180px]" placeholder="1) 3x + 5 = 20 ise x kaçtır?&#10;2) Bir çemberin yarıçapı 4 cm ise çevresi kaç cm'dir?"></textarea>
+        <button type="button" onclick="saveTextQuestions()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition cursor-pointer">Metin Sorularını Ekle</button>
+      </div>
+
+      <!-- Tab 3: Havuz Listesi -->
+      <div id="tab-list" class="tab-content hidden flex-1 overflow-y-auto min-h-[220px]">
+        <div id="question-pool-list" class="space-y-2"></div>
+      </div>
+
+      <div class="mt-4 flex justify-between items-center pt-3 border-t border-white/10">
+        <button type="button" onclick="clearAllQuestions()" class="text-xs text-rose-400 hover:text-rose-300 font-medium flex items-center gap-1 cursor-pointer">
+          <i class="fa-solid fa-trash-can"></i> Tüm Soru Havuzunu Temizle
+        </button>
+        <button type="button" onclick="closeModal('questions-modal')" class="px-5 py-2 bg-slate-800 rounded-xl text-xs font-semibold hover:bg-slate-700 cursor-pointer">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Supabase & Ayarlar -->
+  <div id="settings-modal" class="custom-modal p-4">
+    <div class="glass-card bg-slate-900 border border-white/10 w-full max-w-md rounded-2xl p-6 shadow-2xl">
+      <div class="flex justify-between items-center mb-4 border-b border-white/10 pb-3">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-cloud text-blue-400"></i> Bulut & Supabase Ayarları
+        </h3>
+        <button type="button" onclick="closeModal('settings-modal')" class="text-slate-400 hover:text-white cursor-pointer"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Supabase Project URL</label>
+          <input type="text" id="cfg-url" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2.5 text-slate-200 focus:outline-none focus:border-blue-500 font-mono" placeholder="https://xyz.supabase.co">
+        </div>
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Supabase Anon Key</label>
+          <input type="password" id="cfg-key" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2.5 text-slate-200 focus:outline-none focus:border-blue-500 font-mono" placeholder="eyJhbGciOi...">
+        </div>
+
+        <hr class="border-white/10 my-3">
+
+        <div id="auth-box">
+          <p class="font-bold text-slate-300 mb-2">Öğretmen Hesabı Girişi</p>
+          <input type="email" id="auth-email" placeholder="E-posta" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 mb-2 text-slate-200">
+          <input type="password" id="auth-pass" placeholder="Şifre" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 mb-3 text-slate-200">
+          <div class="flex gap-2">
+            <button type="button" onclick="handleLogin()" class="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold cursor-pointer">Giriş Yap</button>
+            <button type="button" onclick="handleSignUp()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-bold cursor-pointer">Kayıt Ol</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-5 flex justify-end">
+        <button type="button" onclick="saveSupabaseSettings()" class="px-5 py-2 bordo-gradient-btn text-white rounded-xl text-xs font-bold cursor-pointer">Ayarları Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- UYGULAMA MANTIĞI & JAVASCRIPT -->
+  <script>
+    // State Yönetimi
+    let state = {
+      students: [], // { id, name, selection_count, selected_in_round }
+      questions: [], // { id, content_type ('text'|'image'), content_data, is_used }
+      round: 1,
+      history: [],
+      supabaseUrl: localStorage.getItem('sb_url') || '',
+      supabaseKey: localStorage.getItem('sb_key') || ''
+    };
+
+    // Global Supabase JS kütüphanesiyle çakışmaması için isim değiştirildi
+    let sbClient = null;
+
+    // Başlatma
+    window.addEventListener('DOMContentLoaded', () => {
+      initSupabase();
+      loadLocalData();
+      renderUI();
+      setupPasteListener();
+
+      window.addEventListener('online', () => toggleNetworkWarning(false));
+      window.addEventListener('offline', () => toggleNetworkWarning(true));
+    });
+
+    // Modal Aç / Kapat Fonksiyonları (Kesin Çalışır Inline Display Yönetimi)
+    function openModal(id) {
+      const modal = document.getElementById(id);
+      if (!modal) return;
+      modal.style.display = 'flex';
+
+      if (id === 'students-modal') {
+        document.getElementById('student-list-input').value = state.students.map(s => s.name).join('\n');
+      } else if (id === 'questions-modal') {
+        renderQuestionPoolList();
+      }
+    }
+
+    function closeModal(id) {
+      const modal = document.getElementById(id);
+      if (!modal) return;
+      modal.style.display = 'none';
+    }
+
+    // Supabase Bağlantısı
+    function initSupabase() {
+      if (state.supabaseUrl && state.supabaseKey) {
+        try {
+          sbClient = window.supabase.createClient(state.supabaseUrl, state.supabaseKey);
+          document.getElementById('cfg-url').value = state.supabaseUrl;
+          document.getElementById('cfg-key').value = state.supabaseKey;
+          checkAuthStatus();
+          setupRealtimeSubscriptions();
+        } catch (e) {
+          console.error("Supabase başlatma hatası:", e);
+        }
+      }
+    }
+
+    // Pano Yapıştırma (Ctrl + V) Dinleyicisi
+    function setupPasteListener() {
+      window.addEventListener('paste', async (e) => {
+        const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+        const imageFiles = [];
+
+        for (let item of items) {
+          if (item.type && item.type.indexOf('image') !== -1) {
+            const blob = item.getAsFile();
+            if (blob) imageFiles.push(blob);
+          }
+        }
+
+        if (imageFiles.length > 0) {
+          e.preventDefault();
+          await handleImageUpload(imageFiles);
+          showToast('Ekran görüntüsü panodan soru olarak eklendi!');
+        }
+      });
+    }
+
+    // Yerel Veri Yükleme
+    function loadLocalData() {
+      const localS = localStorage.getItem('ms_students');
+      const localQ = localStorage.getItem('ms_questions');
+      const localR = localStorage.getItem('ms_round');
+
+      if (localS) state.students = JSON.parse(localS);
+      if (localQ) state.questions = JSON.parse(localQ);
+      if (localR) state.round = parseInt(localR) || 1;
+    }
+
+    function saveLocalData() {
+      localStorage.setItem('ms_students', JSON.stringify(state.students));
+      localStorage.setItem('ms_questions', JSON.stringify(state.questions));
+      localStorage.setItem('ms_round', state.round.toString());
+    }
+
+    // UI Güncelleme
+    function renderUI() {
+      const usedQ = state.questions.filter(q => q.is_used).length;
+      const totalQ = state.questions.length;
+
+      document.getElementById('stat-students').innerText = state.students.length;
+      document.getElementById('stat-rounds').innerText = state.round;
+      document.getElementById('stat-used-q').innerText = usedQ;
+      document.getElementById('stat-remaining-q').innerText = totalQ - usedQ;
+
+      renderQuestionPoolList();
+    }
+
+    // Rastgele Öğrenci Seçimi
+    function selectRandomStudent() {
+      if (state.students.length === 0) {
+        alert('Lütfen önce öğrenci listesi ekleyin!');
+        openModal('students-modal');
+        return;
+      }
+
+      let availableStudents = state.students.filter(s => !s.selected_in_round);
+
+      if (availableStudents.length === 0) {
+        state.round++;
+        state.students.forEach(s => s.selected_in_round = false);
+        availableStudents = [...state.students];
+      }
+
+      const randomIndex = Math.floor(Math.random() * availableStudents.length);
+      const chosenStudent = availableStudents[randomIndex];
+
+      chosenStudent.selected_in_round = true;
+      chosenStudent.selection_count = (chosenStudent.selection_count || 0) + 1;
+
+      state.history.push({ type: 'student', studentId: chosenStudent.id });
+
+      document.getElementById('selected-student-display').innerText = chosenStudent.name;
+
+      saveLocalData();
+      syncStudentToCloud(chosenStudent);
+      renderUI();
+    }
+
+    // Rastgele Soru Seçimi
+    function drawRandomQuestion() {
+      const unusedQuestions = state.questions.filter(q => !q.is_used);
+
+      if (unusedQuestions.length === 0) {
+        alert('Kullanılmamış soru kalmadı! Tüm sorular tamamlandı.');
+        return;
+      }
+
+      const randomIndex = Math.floor(Math.random() * unusedQuestions.length);
+      const chosenQuestion = unusedQuestions[randomIndex];
+
+      chosenQuestion.is_used = true;
+
+      state.history.push({ type: 'question', questionId: chosenQuestion.id });
+
+      displayQuestion(chosenQuestion);
+
+      saveLocalData();
+      syncQuestionToCloud(chosenQuestion);
+      renderUI();
+    }
+
+    function displayQuestion(q) {
+      const emptyState = document.getElementById('question-empty-state');
+      const textDisplay = document.getElementById('question-text-display');
+      const imgWrapper = document.getElementById('question-image-wrapper');
+      const imgDisplay = document.getElementById('question-image-display');
+
+      emptyState.classList.add('hidden');
+
+      if (q.content_type === 'text') {
+        imgWrapper.classList.add('hidden');
+        textDisplay.classList.remove('hidden');
+        textDisplay.innerText = q.content_data;
+      } else {
+        textDisplay.classList.add('hidden');
+        imgWrapper.classList.remove('hidden');
+        imgDisplay.src = q.content_data;
+      }
+    }
+
+    // Undo (Son İşlemi Geri Al)
+    function undoLastAction() {
+      if (state.history.length === 0) {
+        alert('Geri alınacak son işlem bulunamadı.');
+        return;
+      }
+
+      const lastAction = state.history.pop();
+
+      if (lastAction.type === 'student') {
+        const student = state.students.find(s => s.id === lastAction.studentId);
+        if (student) {
+          student.selected_in_round = false;
+          student.selection_count = Math.max(0, (student.selection_count || 1) - 1);
+          document.getElementById('selected-student-display').innerText = '---';
+          syncStudentToCloud(student);
+        }
+      } else if (lastAction.type === 'question') {
+        const question = state.questions.find(q => q.id === lastAction.questionId);
+        if (question) {
+          question.is_used = false;
+          document.getElementById('question-empty-state').classList.remove('hidden');
+          document.getElementById('question-text-display').classList.add('hidden');
+          document.getElementById('question-image-wrapper').classList.add('hidden');
+          syncQuestionToCloud(question);
+        }
+      }
+
+      saveLocalData();
+      renderUI();
+    }
+
+    // Görsel Soru Yükleme
+    function handleImageUpload(files) {
+      if (!files || files.length === 0) return;
+
+      Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const base64Data = e.target.result;
+          const newQ = {
+            id: generateUUID(),
+            content_type: 'image',
+            content_data: base64Data,
+            is_used: false
+          };
+
+          state.questions.push(newQ);
+          saveLocalData();
+          renderUI();
+          syncQuestionToCloud(newQ);
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Metin Soru Yükleme
+    function saveTextQuestions() {
+      const inputEl = document.getElementById('text-questions-input');
+      const input = inputEl.value.trim();
+      if (!input) {
+        alert('Lütfen en az bir soru metni girin.');
+        return;
+      }
+
+      const lines = input.split('\n').filter(l => l.trim().length > 0);
+      lines.forEach(line => {
+        const newQ = {
+          id: generateUUID(),
+          content_type: 'text',
+          content_data: line.trim(),
+          is_used: false
+        };
+        state.questions.push(newQ);
+        syncQuestionToCloud(newQ);
+      });
+
+      inputEl.value = '';
+      saveLocalData();
+      renderUI();
+      showToast(`${lines.length} adet metin sorusu eklendi.`);
+    }
+
+    // Öğrenci Listesi Kaydetme
+    function saveStudentList() {
+      const input = document.getElementById('student-list-input').value.trim();
+      const lines = input.split('\n').filter(l => l.trim().length > 0);
+
+      state.students = lines.map(name => {
+        const cleanName = name.trim();
+        const existing = state.students.find(s => s.name === cleanName);
+        const studentObj = existing || {
+          id: generateUUID(),
+          name: cleanName,
+          selection_count: 0,
+          selected_in_round: false
+        };
+        syncStudentToCloud(studentObj);
+        return studentObj;
+      });
+
+      saveLocalData();
+      renderUI();
+      closeModal('students-modal');
+      showToast(`${state.students.length} öğrenci kaydedildi.`);
+    }
+
+    function resetStudentTours() {
+      if (confirm('Tüm öğrencilerin tur seçim geçmişi sıfırlanacak. Onaylıyor musunuz?')) {
+        state.round = 1;
+        state.students.forEach(s => {
+          s.selected_in_round = false;
+          s.selection_count = 0;
+          syncStudentToCloud(s);
+        });
+        document.getElementById('selected-student-display').innerText = '---';
+        saveLocalData();
+        renderUI();
+      }
+    }
+
+    function clearAllQuestions() {
+      if (confirm('TÜM soru havuzu silinecektir! Emin misiniz?')) {
+        state.questions = [];
+        document.getElementById('question-empty-state').classList.remove('hidden');
+        document.getElementById('question-text-display').classList.add('hidden');
+        document.getElementById('question-image-wrapper').classList.add('hidden');
+        saveLocalData();
+        renderUI();
+      }
+    }
+
+    function renderQuestionPoolList() {
+      const container = document.getElementById('question-pool-list');
+      if (!container) return;
+
+      if (state.questions.length === 0) {
+        container.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">Soru havuzunda henüz soru yok.</p>';
+        return;
+      }
+
+      container.innerHTML = state.questions.map((q, idx) => `
+        <div class="flex items-center justify-between bg-slate-950 p-2.5 rounded-lg border border-white/5 text-xs">
+          <div class="flex items-center gap-3 truncate max-w-[80%]">
+            <span class="font-bold text-slate-500">#${idx + 1}</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${q.content_type === 'image' ? 'bg-purple-900/60 text-purple-300' : 'bg-blue-900/60 text-blue-300'}">
+              ${q.content_type === 'image' ? 'Görsel' : 'Metin'}
+            </span>
+            <span class="truncate text-slate-300">${q.content_type === 'text' ? q.content_data : 'Soru Görseli'}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] ${q.is_used ? 'bg-rose-900/50 text-rose-300' : 'bg-emerald-900/50 text-emerald-300'}">
+              ${q.is_used ? 'Kullanıldı' : 'Kullanılmadı'}
+            </span>
+            <button type="button" onclick="deleteQuestion('${q.id}')" class="text-slate-500 hover:text-rose-400 p-1 cursor-pointer"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function deleteQuestion(id) {
+      state.questions = state.questions.filter(q => q.id !== id);
+      saveLocalData();
+      renderUI();
+    }
+
+    // Bulut Eşitleme ve Auth Fonksiyonları
+    async function syncStudentToCloud(student) {
+      if (!sbClient) return;
+      const user = (await sbClient.auth.getUser()).data.user;
+      if (!user) return;
+
+      await sbClient.from('students').upsert({
+        id: student.id,
+        user_id: user.id,
+        name: student.name,
+        selection_count: student.selection_count
+      });
+    }
+
+    async function syncQuestionToCloud(question) {
+      if (!sbClient) return;
+      const user = (await sbClient.auth.getUser()).data.user;
+      if (!user) return;
+
+      await sbClient.from('questions').upsert({
+        id: question.id,
+        user_id: user.id,
+        content_type: question.content_type,
+        content_data: question.content_data,
+        is_used: question.is_used
+      });
+    }
+
+    function setupRealtimeSubscriptions() {
+      if (!sbClient) return;
+
+      sbClient.channel('public-changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, payload => {
+          if (payload.new) {
+            const idx = state.questions.findIndex(q => q.id === payload.new.id);
+            if (idx !== -1) {
+              state.questions[idx].is_used = payload.new.is_used;
+            } else {
+              state.questions.push(payload.new);
+            }
+            saveLocalData();
+            renderUI();
+          }
+        })
+        .subscribe();
+    }
+
+    async function checkAuthStatus() {
+      if (!sbClient) return;
+      const { data: { user } } = await sbClient.auth.getUser();
+      const statusText = document.getElementById('auth-status-text');
+      if (user) {
+        statusText.innerText = `Bulut Aktif: ${user.email}`;
+        statusText.classList.replace('text-slate-400', 'text-emerald-400');
+      } else {
+        statusText.innerText = `Yerel Mod (Bulut Girişi Yapılmadı)`;
+      }
+    }
+
+    async function handleLogin() {
+      const email = document.getElementById('auth-email').value;
+      const password = document.getElementById('auth-pass').value;
+      if (!sbClient) return alert('Lütfen önce Supabase URL ve Key kaydedin.');
+
+      const { error } = await sbClient.auth.signInWithPassword({ email, password });
+      if (error) alert('Giriş Hatası: ' + error.message);
+      else {
+        alert('Giriş Başarılı!');
+        checkAuthStatus();
+        closeModal('settings-modal');
+      }
+    }
+
+    async function handleSignUp() {
+      const email = document.getElementById('auth-email').value;
+      const password = document.getElementById('auth-pass').value;
+      if (!sbClient) return alert('Lütfen önce Supabase URL ve Key kaydedin.');
+
+      const { error } = await sbClient.auth.signUp({ email, password });
+      if (error) alert('Kayıt Hatası: ' + error.message);
+      else alert('Kayıt başarılı! E-posta onayınızı kontrol edin.');
+    }
+
+    function saveSupabaseSettings() {
+      const url = document.getElementById('cfg-url').value.trim();
+      const key = document.getElementById('cfg-key').value.trim();
+
+      localStorage.setItem('sb_url', url);
+      localStorage.setItem('sb_key', key);
+      state.supabaseUrl = url;
+      state.supabaseKey = key;
+
+      initSupabase();
+      closeModal('settings-modal');
+      alert('Supabase ayarları kaydedildi.');
+    }
+
+    // Yardımcı Fonksiyonlar
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.getElementById(tabId).classList.remove('hidden');
+
+      document.getElementById('btn-tab-img').className = 'flex-1 py-2 rounded-lg font-bold text-slate-400 hover:text-white cursor-pointer';
+      document.getElementById('btn-tab-txt').className = 'flex-1 py-2 rounded-lg font-bold text-slate-400 hover:text-white cursor-pointer';
+      document.getElementById('btn-tab-list').className = 'flex-1 py-2 rounded-lg font-bold text-slate-400 hover:text-white cursor-pointer';
+
+      if (tabId === 'tab-img') document.getElementById('btn-tab-img').className = 'flex-1 py-2 rounded-lg font-bold bg-slate-800 text-white cursor-pointer';
+      if (tabId === 'tab-txt') document.getElementById('btn-tab-txt').className = 'flex-1 py-2 rounded-lg font-bold bg-slate-800 text-white cursor-pointer';
+      if (tabId === 'tab-list') {
+        document.getElementById('btn-tab-list').className = 'flex-1 py-2 rounded-lg font-bold bg-slate-800 text-white cursor-pointer';
+        renderQuestionPoolList();
+      }
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen();
+        document.getElementById('fs-icon').className = 'fa-solid fa-compress text-slate-300';
+      } else {
+        if (document.exitFullscreen) {
+          document.exitFullscreen();
+          document.getElementById('fs-icon').className = 'fa-solid fa-expand text-slate-300';
+        }
+      }
+    }
+
+    function toggleNetworkWarning(show) {
+      document.getElementById('network-warning').classList.toggle('hidden', !show);
+    }
+
+    function showToast(msg) {
+      const toast = document.createElement('div');
+      toast.className = 'fixed bottom-10 left-1/2 -translate-x-1/2 bg-bordo border border-white/20 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-2xl z-50 transition-all duration-300';
+      toast.innerText = msg;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    function generateUUID() {
+      return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c =>
+        (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
+      );
+    }
+  </script>
+</body>
+</html>
